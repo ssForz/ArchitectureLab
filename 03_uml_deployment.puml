@@ -1,0 +1,61 @@
+@startuml
+title UML: развёртывание видеохостинга
+left to right direction
+skinparam shadowing false
+skinparam node {
+  BackgroundColor #F7F9FC
+  BorderColor #245B9E
+}
+
+node "Устройство зрителя\nбраузер / приложение" as Viewer
+node "Устройство автора\nбраузер" as Owner
+cloud "DNS + WAF\nTLS, rate limits" as Edge
+cloud "CDN\nкэш манифестов и сегментов" as CDN
+
+node "Кластер приложений\nKubernetes · 2+ зоны" as K8s {
+  component "API Gateway" as API
+  component "Identity / Auth" as Auth
+  component "Catalog / Playback" as Catalog
+  component "Interaction / Upload" as Interaction
+  component "Analytics API" as AnalyticsAPI
+}
+queue "Kafka\nVideoUploaded · VideoReady\nViewRecorded" as Kafka
+node "Worker pool\nпроверка + транскодирование\nмасштабирование по очереди" as Workers
+database "PostgreSQL\nпо сервисным доменам" as PG
+database "Redis\nкэш / сессии" as Redis
+cloud "Object Storage\nоригиналы и профили" as Objects
+database "ClickHouse\nсобытия и выплаты" as CH
+database "Search Cluster\nиндекс видео" as Search
+node "Мониторинг и логи\nметрики · трассировка · алерты" as Observability
+
+Viewer --> Edge : HTTPS
+Owner --> Edge : HTTPS
+Viewer --> CDN : HLS / DASH
+Owner --> Objects : signed upload URL
+Edge --> API : HTTPS
+CDN --> Objects : cache miss / origin pull
+API --> Auth
+API --> Catalog
+API --> Interaction
+API --> AnalyticsAPI
+Auth --> PG
+Catalog --> PG
+Interaction --> PG
+API --> Redis
+Catalog --> Search : query / index
+Interaction --> Kafka : domain events
+API --> Kafka : upload / view events
+Kafka --> Workers : consume
+Workers --> Objects : read / write media
+Workers --> Kafka : VideoReady
+Kafka --> CH : analytics events
+AnalyticsAPI --> CH
+API --> Observability : traces / metrics
+Workers --> Observability : worker metrics
+
+note bottom of CDN
+  Video segments are served from cache.
+  The origin is Object Storage.
+  Upload uses a short-lived signed URL.
+end note
+@enduml

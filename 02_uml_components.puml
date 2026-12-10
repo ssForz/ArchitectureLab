@@ -1,0 +1,67 @@
+@startuml
+title UML: компоненты видеохостинга
+left to right direction
+skinparam componentStyle uml2
+skinparam shadowing false
+skinparam packageStyle rectangle
+
+package "Клиенты" {
+  [Веб-клиент зрителя] as Viewer
+  [Веб-клиент автора] as Owner
+  [Консоль оператора] as Admin
+}
+package "Прикладные компоненты" {
+  [API Gateway / BFF] as API
+  [Identity / Auth] as Identity
+  [Catalog / Metadata] as Catalog
+  [Playback / Manifest] as Playback
+  [Interaction\nLikes / Comments] as Interaction
+  [Upload Sessions] as Upload
+  [Analytics & Payouts] as Analytics
+}
+package "Асинхронная обработка" {
+  queue "Event Broker" as Broker
+  [Media Pipeline\nScan + Transcode] as Media
+  [Search Indexer] as Search
+  [Notifications] as Notify
+}
+package "Хранилища" {
+  database "Identity DB" as IdentityDB
+  database "Catalog DB" as CatalogDB
+  database "Interaction DB" as InteractionDB
+  cloud "Object Storage\noriginals + renditions" as Objects
+  database "Analytics Store" as AnalyticsDB
+  database "Search Index" as SearchDB
+}
+
+Viewer --> API : HTTPS
+Owner --> API : HTTPS
+Admin --> API : HTTPS
+API --> Identity
+API --> Catalog
+API --> Playback
+API --> Interaction
+API --> Upload
+API --> Analytics
+Identity --> IdentityDB : owns
+Catalog --> CatalogDB : owns
+Interaction --> InteractionDB : owns
+Playback --> Objects : reads
+Upload --> Objects : signed upload
+Upload --> Broker : VideoUploaded
+Broker --> Media : consume
+Media --> Objects : store/read
+Media --> Broker : VideoReady
+Catalog --> Broker : metadata events
+Broker --> Search : consume
+Search --> SearchDB : update
+Broker --> Notify : video status
+Analytics --> AnalyticsDB : aggregate/read
+Broker --> Analytics : ViewRecorded / LikeChanged
+
+note bottom of Broker
+  Events are delivered at least once.
+  Consumers deduplicate by event_id.
+  Each domain service owns its data.
+end note
+@enduml
